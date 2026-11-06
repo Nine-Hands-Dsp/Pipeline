@@ -7,7 +7,7 @@
 #include "PipelineDSP.h"
 
 //==============================================================================
-// PIPELINE (Studio Wiga) - vibrato de hauteur a 8 modes.
+// PIPELINE (NINE HANDS | DSP) - vibrato de hauteur a 8 modes.
 // Voir README.md et PipelineDSP.h.
 //==============================================================================
 
