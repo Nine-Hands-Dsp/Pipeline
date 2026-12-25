@@ -5,6 +5,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <atomic>
 #include "PipelineDSP.h"
+#include "NineHandsPresets.h"
 
 //==============================================================================
 // PIPELINE (NINE HANDS | DSP) - vibrato de hauteur a 8 modes.
@@ -49,10 +50,8 @@ public:
     void changeProgramName (int, const juce::String&) override {}
     void applyFactoryPreset (int index);
 
-    bool saveUserPreset (int slot);
-    bool loadUserPreset (int slot);
-    bool hasUserPreset (int slot) const;
-    static juce::File getUserPresetFile();
+    void writePreset (juce::XmlElement&) const;        // presets du dossier choisi (NineHandsPresets.h)
+    void readPreset (const juce::XmlElement&);
 
     void getStateInformation (juce::MemoryBlock&) override;
     void setStateInformation (const void*, int) override;
@@ -83,9 +82,11 @@ public:
     static int divisionForRate (float rate0to10) { return juce::jlimit (0, numDivisions - 1, juce::roundToInt (rate0to10 / 10.0f * (float) (numDivisions - 1))); }
 
     // ---- informations pour la fenetre ----
-    std::atomic<int> uiSizeIdx { -1 };   // taille de fenetre choisie au menu pour ce projet (-1 = taille par defaut)
+    std::atomic<int> uiSizeIdx { -1 };   // taille de fenetre choisie au menu de cette instance (-1 = taille par defaut)
     std::atomic<int>   currentPreset { 0 };
     std::atomic<int>   presetCounter { 0 };
+    NineHandsPresets::Library presets { JucePlugin_Name, [this] (juce::XmlElement& x) { writePreset (x); }, [this] (const juce::XmlElement& x) { readPreset (x); },
+                                        [this] { currentPreset = NineHandsPresets::userIndex; ++presetCounter; }, [] (NineHandsPresets::Library& l) { l.importSlots (l.appData().getChildFile ("Pipeline").getChildFile ("UserPresets.xml")); } };
     std::atomic<int>   lastMidiCC { -1 }, midiCounter { 0 };
     std::atomic<float> shownCents { 0.0f };       // ecart de hauteur instantane
     std::atomic<float> shownEnv { 0.0f };         // enveloppe (modes Env)

@@ -1,7 +1,6 @@
 #include "PluginEditor.h"
 #include "BinaryData.h"
 #include "Layout.h"
-#include "WigaWindowSize.h"
 
 using namespace juce;
 
@@ -245,6 +244,7 @@ PipelineAudioProcessorEditor::PipelineAudioProcessorEditor (PipelineAudioProcess
 
     for (int i = 0; i < numValueIds; ++i) lastValues[i] = proc.raw (valueIds[i]);
     lastPresetCounter = proc.presetCounter.load();
+    lastPreset = buildPresetLine();
     lastMidiCount = proc.midiCounter.load();
     ledLevel = proc.raw ("active") > 0.5f ? 1.0f : 0.0f;
 
@@ -292,6 +292,14 @@ float PipelineAudioProcessorEditor::physicalScale() const
 }
 
 void PipelineAudioProcessorEditor::showStatus() { statusUntil = Time::getMillisecondCounterHiRes() + 2500.0; }
+
+// message bref a la place du nom du preset
+void PipelineAudioProcessorEditor::say (const String& text)
+{
+    learnLine = text;
+    learnLineUntil = statusUntil = Time::getMillisecondCounterHiRes() + 1800.0;
+    lastPresetCounter = proc.presetCounter.load();
+}
 
 //==============================================================================
 // caches d'affichage : fond et calque lumineux a la taille de la fenetre (reconstruits par le timer seulement)
@@ -414,12 +422,8 @@ String PipelineAudioProcessorEditor::buildInfoLine() const
 
 String PipelineAudioProcessorEditor::buildPresetLine() const
 {
-    const int cp = proc.currentPreset.load();
-    String s;
-    if (cp >= 0 && cp < PipelineAudioProcessor::getNumFactoryPresets())
-        s << "P" << (cp + 1) << "  " << PipelineAudioProcessor::getFactoryPreset (cp).name;
-    else if (cp > 100) s << "User " << (cp - 100);
-    else               s << "Edited";
+    String s = proc.presets.line (proc.currentPreset.load(), PipelineAudioProcessor::getNumFactoryPresets(),
+                                  [] (int i) { return "P" + String (i + 1) + "  " + PipelineAudioProcessor::getFactoryPreset (i).name; });
     return s;
 }
 
@@ -435,6 +439,7 @@ void PipelineAudioProcessorEditor::timerCallback()
         if (pc != glowPc) setGlowPercent (pc);
     }
     hostLock.track (*this);
+    sizeKeeper.tick (*this, getHeight(), [this] { return sizeHeight (NineHandsWindow::openIndex (JucePlugin_Name, proc.uiSizeIdx.load(), numSizes)); }, [this] (int h) { setScaledHeight (h); });
 
     if (resizeSettle > 0 && --resizeSettle == 0) rebuildCaches();
     else if (resizeSettle == 0 && now - lastScaleCheckMs > 250.0)
@@ -484,8 +489,12 @@ void PipelineAudioProcessorEditor::timerCallback()
         if (std::abs (v - lastValues[i]) > 1.0e-4f) { lastValues[i] = v; changed = i; ++numChanged; }
     }
     const int pcount = proc.presetCounter.load();
-    if (pcount != lastPresetCounter) { lastPresetCounter = pcount; numChanged = 0; }
-    if (numChanged == 1 && changed != 4) { lastChanged = changed; showStatus(); learnLineUntil = 0.0; }
+    if (pcount != lastPresetCounter) { lastPresetCounter = pcount; numChanged = 0; statusUntil = learnLineUntil = 0.0; }       // preset charge : son nom tout de suite
+    if (numChanged == 1 && changed != 4)
+    {
+        lastChanged = changed; showStatus(); learnLineUntil = 0.0;
+        if (changed < 4) proc.currentPreset = NineHandsPresets::editedIndex;       // reglage du preset : son nom reste affiche, suivi de « * »
+    }
     if (rateKnob.isDragging())  { lastChanged = 0; showStatus(); learnLineUntil = 0.0; }
     if (depthKnob.isDragging()) { lastChanged = 1; showStatus(); learnLineUntil = 0.0; }
 
@@ -500,18 +509,13 @@ void PipelineAudioProcessorEditor::timerCallback()
     }
     else if (lt >= 0)
     {
-        learnLine = "MIDI LEARN: move a control for " + String (PipelineAudioProcessor::learnDef (lt).name);
+        learnLine = String (CharPointer_UTF8 ("MIDI LEARN  \xc2\xb7  ")) + String (PipelineAudioProcessor::learnDef (lt).name);
         learnLineUntil = now + 200.0;
         statusUntil = jmax (statusUntil, now + 200.0);
     }
     const int mc = proc.midiCounter.load();
     if (mc != lastMidiCount) { lastMidiCount = mc; midiFlash = 8; }
     if (midiFlash > 0) --midiFlash;
-
-    const float target = now < statusUntil ? 1.0f : 0.0f;
-    statusAlpha += (target - statusAlpha) * (target > statusAlpha ? 0.45f : 0.12f);
-    if (statusAlpha < 0.005f) statusAlpha = 0.0f;
-    if (statusAlpha > 0.995f) statusAlpha = 1.0f;
 
     // ecart de hauteur crete (retombe en ~1 s) pour la ligne d'info
     const float c = std::abs (proc.shownCents.load());
@@ -545,6 +549,7 @@ void PipelineAudioProcessorEditor::timerCallback()
 
     // l'info change souvent : rafraichie au plus toutes les 150 ms (lisible, pas de scintillement)
     const auto l1 = (learnLineUntil > 0.0 && now < learnLineUntil + 800.0 ? learnLine : buildStatusLine());
+    statusAlpha = now < statusUntil && l1.isNotEmpty() ? 1.0f : 0.0f;       // le reglage remplace la ligne d'info (sans fondu, jamais d'ecran vide)
     String info = lastInfo;
     if (now >= infoNextMs) { info = buildInfoLine(); infoNextMs = now + 150.0; }
     const auto pl = buildPresetLine();
@@ -903,7 +908,7 @@ void PipelineAudioProcessorEditor::drawDisplay (Graphics& g)
     const auto nameArea = r.reduced (aw - 4.0f, 0.0f);
     g.setFont (presetFont (nameArea.getWidth() - 6.0f));
     g.setColour ((midiFlash > 0 ? lcd : inkWhite).withAlpha (hoverZone == 2 ? 1.0f : 0.92f));
-    g.drawText (lastPreset, nameArea, Justification::centred, false);
+    g.drawFittedText (lastPreset, nameArea.toNearestInt(), Justification::centred, 1, 0.6f);
 }
 
 void PipelineAudioProcessorEditor::paint (Graphics& g)
@@ -972,37 +977,25 @@ void PipelineAudioProcessorEditor::mouseDown (const MouseEvent& e)
 
 void PipelineAudioProcessorEditor::stepPreset (int delta)
 {
-    const int n = PipelineAudioProcessor::getNumFactoryPresets();
-    int cp = proc.currentPreset.load();
-    if (cp < 0 || cp >= n) cp = delta > 0 ? -1 : 0;
-    proc.applyFactoryPreset ((cp + delta + n) % n);
+    userPresets.step (delta, proc.currentPreset.load(), PipelineAudioProcessor::getNumFactoryPresets(), [this] (int i) { proc.applyFactoryPreset (i); });
 }
 
 void PipelineAudioProcessorEditor::showPresetMenu()
 {
     PopupMenu m;
-    m.addSectionHeader ("Factory presets");
-    for (int i = 0; i < PipelineAudioProcessor::getNumFactoryPresets(); ++i)
-        m.addItem (100 + i, String (i + 1) + ". " + PipelineAudioProcessor::getFactoryPreset (i).name, true, proc.currentPreset.load() == i);
-    m.addSeparator();
-    PopupMenu load, save;
-    for (int slot = 1; slot <= 9; ++slot)
-    {
-        const bool exists = proc.hasUserPreset (slot);
-        load.addItem (200 + slot, "User " + String (slot) + (exists ? "" : "  (empty)"), exists, proc.currentPreset.load() == 100 + slot);
-        save.addItem (300 + slot, "User " + String (slot) + (exists ? "  (overwrite)" : ""));
-    }
-    m.addSubMenu ("Load user preset", load);
-    m.addSubMenu ("Save user preset", save);
     m.setLookAndFeel (&lnf);
-    m.showMenuAsync (PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (scaled (presetRect))),
+    NineHandsMenu::addHeader (m, lnf.f, NineHandsMenu::icoPreset, ledBlue, "Presets", buildPresetLine());
+    m.addSectionHeader ("Factory Presets");
+    for (int i = 0; i < PipelineAudioProcessor::getNumFactoryPresets(); ++i)
+        NineHandsMenu::addItem (m, 100 + i, String (i + 1) + ". " + PipelineAudioProcessor::getFactoryPreset (i).name, NineHandsMenu::icoDot, true, proc.currentPreset.load() == i);
+    m.addSeparator();
+    userPresets.add (m, proc.currentPreset.load());
+    m.showMenuAsync (NineHandsWindow::centredOn (m, lnf, localAreaToGlobal (scaled (presetRect))),
         [safe = Component::SafePointer<PipelineAudioProcessorEditor> (this)] (int r)
         {
-            if (safe == nullptr || r == 0) return;
+            if (safe == nullptr || r == 0 || safe->userPresets.handle (r)) return;
             auto& pr = safe->proc;
             if      (r >= 100 && r < 200) pr.applyFactoryPreset (r - 100);
-            else if (r > 200 && r < 300)  pr.loadUserPreset (r - 200);
-            else if (r > 300 && r < 400)  pr.saveUserPreset (r - 300);
         });
 }
 
@@ -1030,7 +1023,7 @@ PopupMenu PipelineAudioProcessorEditor::buildContextMenu (int learnIdx)
     auto ccText = [this] (int i)
     {
         const int cc = proc.ccMap[i].load();
-        return cc >= 0 ? "CC " + String (cc) : String ("not assigned");
+        return cc >= 0 ? "CC " + String (cc) : String ("Not Assigned");
     };
     const int lt = proc.learnTarget.load();
     if (learnIdx >= 0)
@@ -1041,7 +1034,7 @@ PopupMenu PipelineAudioProcessorEditor::buildContextMenu (int learnIdx)
         addHeader (menu, lnf.f, (learnIdx < 3 ? icoKnob : (learnIdx < 4 ? icoSwitch : icoPedal)), ledBlue, name, "MIDI: " + ccText (learnIdx));
         menu.addItem (1000 + learnIdx, "MIDI Learn: " + name, true, lt == learnIdx);
         menu.addItem (1100 + learnIdx, "Clear MIDI: " + name, proc.ccMap[learnIdx].load() >= 0);
-        menu.addItem (1200, "Cancel MIDI learn", lt >= 0);
+        menu.addItem (1200, "Cancel MIDI Learn", lt >= 0);
         return menu;
     }
 
@@ -1050,18 +1043,10 @@ PopupMenu PipelineAudioProcessorEditor::buildContextMenu (int learnIdx)
     PopupMenu factory;
     for (int i = 0; i < PipelineAudioProcessor::getNumFactoryPresets(); ++i)
         NineHandsMenu::addItem (factory, 100 + i, String (i + 1) + ". " + PipelineAudioProcessor::getFactoryPreset (i).name, NineHandsMenu::icoDot, true, proc.currentPreset.load() == i);
-    menu.addSubMenu ("Factory presets", factory);
-    PopupMenu load, save;
-    for (int slot = 1; slot <= 9; ++slot)
-    {{
-        const bool exists = proc.hasUserPreset (slot);
-        load.addItem (200 + slot, "User " + String (slot) + (exists ? "" : "  (empty)"), exists, proc.currentPreset.load() == 100 + slot);
-        save.addItem (300 + slot, "User " + String (slot) + (exists ? "  (overwrite)" : ""));
-    }}
-    menu.addSubMenu ("Load user preset", load);
-    menu.addSubMenu ("Save user preset", save);
+    menu.addSubMenu ("Factory Presets", factory);
+    userPresets.add (menu, proc.currentPreset.load());
     menu.addSeparator();
-    NineHandsMenu::addItem (menu, 40, "Tempo sync", icoDot, true, proc.raw ("sync") > 0.5f);
+    NineHandsMenu::addItem (menu, 40, "Tempo Sync", icoDot, true, proc.raw ("sync") > 0.5f);
     menu.addSeparator();
 
     PopupMenu midi;
@@ -1069,15 +1054,15 @@ PopupMenu PipelineAudioProcessorEditor::buildContextMenu (int learnIdx)
     for (int i = 0; i < PipelineAudioProcessor::numLearn; ++i)
         NineHandsMenu::addItem (midi, 1000 + i, "Learn: " + String (PipelineAudioProcessor::learnDef (i).name) + " (" + ccText (i) + ")", (i == 4) ? NineHandsMenu::icoSwitch : NineHandsMenu::icoMidi, true, lt == i);
     midi.addSeparator();
-    midi.addItem (1200, "Cancel MIDI learn", lt >= 0);
-    midi.addItem (1201, "Clear all MIDI assignments");
+    midi.addItem (1200, "Cancel MIDI Learn", lt >= 0);
+    midi.addItem (1201, "Clear All MIDI Assignments");
     menu.addSubMenu ("MIDI", midi);
     menu.addSeparator();
 
     const char* names[numSizes] = { "60 %", "75 %", "100 %" };
     const int heights[numSizes] = { sizeHeight (0), sizeHeight (1), sizeHeight (2) };
-    menu.addSubMenu ("Plugin size", NineHandsWindow::sizeMenu (JucePlugin_Name, numSizes, names, heights, getHeight()));
-    menu.addSubMenu ("Glow intensity", NineHandsWindow::glowMenu (glowPc));
+    menu.addSubMenu ("Plugin Size", NineHandsWindow::sizeMenu (JucePlugin_Name, numSizes, names, heights, getHeight()));
+    menu.addSubMenu ("Glow Intensity", NineHandsWindow::glowMenu (glowPc));
     return menu;
 }
 
@@ -1087,7 +1072,7 @@ void PipelineAudioProcessorEditor::showContextMenu (int learnIdx)
     menu.showMenuAsync (PopupMenu::Options().withMousePosition(),       // menu clic droit : toujours la ou l'on clique
         [safe = Component::SafePointer<PipelineAudioProcessorEditor> (this)] (int r)
         {
-            if (safe == nullptr || r == 0) return;
+            if (safe == nullptr || r == 0 || safe->userPresets.handle (r)) return;
             auto& ed = *safe;
             auto& pr = ed.proc;
             int inst = pr.uiSizeIdx.load();
@@ -1096,18 +1081,13 @@ void PipelineAudioProcessorEditor::showContextMenu (int learnIdx)
             if (const int pc = NineHandsWindow::handleGlow (r, JucePlugin_Name))
             {
                 ed.setGlowPercent (pc);
-                ed.learnLine = "Glow  " + String (pc) + " %";        // ligne d'etat, brievement
-                ed.learnLineUntil = Time::getMillisecondCounterHiRes() + 1500.0;
-                ed.statusUntil = jmax (ed.statusUntil, ed.learnLineUntil);
+                ed.say ("Glow  " + String (pc) + " %");
                 return;
             }
-            if (false) {}
-            else if (r == NineHandsWindow::idLatch)     pr.setParamValue ("midiFsMode", 1.0f);   // Pipeline : 1 = latching
+            if      (r == NineHandsWindow::idLatch)     pr.setParamValue ("midiFsMode", 1.0f);   // Pipeline : 1 = latching
             else if (r == NineHandsWindow::idMomentary) pr.setParamValue ("midiFsMode", 0.0f);   //            0 = bascule a chaque appui
             else if (r == 40) pr.setParamValue ("sync", pr.raw ("sync") > 0.5f ? 0.0f : 1.0f);
             else if (r >= 100 && r < 200) pr.applyFactoryPreset (r - 100);
-            else if (r > 200 && r < 300)  pr.loadUserPreset (r - 200);
-            else if (r > 300 && r < 400)  pr.saveUserPreset (r - 300);
             else if (r >= 1000) { ed.handleMidiMenu (r); return; }
             
         });
