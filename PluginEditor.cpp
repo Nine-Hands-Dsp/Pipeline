@@ -158,7 +158,7 @@ bool ModeKnob::tick()
 }
 
 //==============================================================================
-// FOOTSWITCH (Flexi-Switch)
+// FOOTSWITCH
 //==============================================================================
 FootSwitchArea::FootSwitchArea (RangedAudioParameter& p, std::atomic<float>* flexiFlag)
     : flexi (flexiFlag),
@@ -188,7 +188,7 @@ void FootSwitchArea::mouseDown (const MouseEvent& e)
 void FootSwitchArea::mouseUp (const MouseEvent& e)
 {
     if (e.mods.isPopupMenu()) return;
-    // Flexi-Switch : appui maintenu = momentane -> au relachement, l'effet se coupe
+    // Appui maintenu = momentane -> au relachement, l'effet se coupe
     const bool flex = flexi != nullptr && flexi->load() > 0.5f;
     if (pressed && flex && turnedOnByPress && Time::getMillisecondCounterHiRes() - downTime > 450.0 && value)
     {
@@ -207,11 +207,17 @@ PipelineAudioProcessorEditor::PipelineAudioProcessorEditor (PipelineAudioProcess
       rateKnob  (*p.apvts.getParameter ("rate")),
       depthKnob (*p.apvts.getParameter ("depth")),
       modeKnob  (*p.apvts.getParameter ("mode")),
-      foot (*p.apvts.getParameter ("active"), nullptr)   // « Flexi-Switch : hold = momentary » retire (v1.7.0)
+      foot (*p.apvts.getParameter ("active"), nullptr)   // « appui maintenu = momentane » retire (v1.7.0)
 {
     setLookAndFeel (&lnf);
     background = ImageCache::getFromMemory (BinaryData::background_png, BinaryData::background_pngSize);
     controls   = ImageCache::getFromMemory (BinaryData::controls_png, BinaryData::controls_pngSize);
+    kShadow    = ImageCache::getFromMemory (BinaryData::knob_shadow_png,    BinaryData::knob_shadow_pngSize);
+    kCrownStrip = ImageCache::getFromMemory (BinaryData::knob_crown_strip_png, BinaryData::knob_crown_strip_pngSize);
+    kCap       = ImageCache::getFromMemory (BinaryData::knob_cap_png,       BinaryData::knob_cap_pngSize);
+    kMarker    = ImageCache::getFromMemory (BinaryData::knob_marker_png,    BinaryData::knob_marker_pngSize);
+    kMarkerNoDot = ImageCache::getFromMemory (BinaryData::knob_marker_nodot_png, BinaryData::knob_marker_nodot_pngSize);
+    kHighlight = ImageCache::getFromMemory (BinaryData::knob_highlight_png, BinaryData::knob_highlight_pngSize);
     glowLed    = ImageCache::getFromMemory (BinaryData::glow_led_png, BinaryData::glow_led_pngSize);
     ledOn      = ImageCache::getFromMemory (BinaryData::led_on_png, BinaryData::led_on_pngSize);
     if (auto xml = XmlDocument::parse (String::fromUTF8 (BinaryData::NineHandsLogo_svg, BinaryData::NineHandsLogo_svgSize)))
@@ -328,7 +334,48 @@ void PipelineAudioProcessorEditor::rebuildCaches (float sc)
     const float s = (float) h / baseH;
     const int tw = roundToInt (layout::glowRect.getWidth() * s * sc), th = roundToInt (layout::glowRect.getHeight() * s * sc);
     glowLedS = (tw >= glowLed.getWidth()) ? glowLed : glowLed.rescaled (tw, th, Graphics::highResamplingQuality);
+    buildKnobCaches (s * sc);
     repaint();
+}
+
+// calques des potards : couronne moletee cerclee a 0,832 du demi-cote de l'image (1024 px)
+static constexpr float knobLayerRatio = 0.832f;
+static float knobLayerHalf (float crownR) { return crownR / knobLayerRatio; }
+
+// reduction propre (par moitiés successives, jamais plus de 2x d'un coup) vers une taille physique exacte
+static Image fitLayer (const Image& src, int px)
+{
+    if (src.isNull() || px <= 0) return {};
+    Image cur = src;
+    while (cur.getWidth() / 2 >= px)
+        cur = cur.rescaled (cur.getWidth() / 2, cur.getHeight() / 2, Graphics::highResamplingQuality);
+    if (cur.getWidth() != px) cur = cur.rescaled (px, px, Graphics::highResamplingQuality);
+    return cur;
+}
+
+void PipelineAudioProcessorEditor::buildKnobCaches (float pxPerUnit)
+{
+    const float radii[2] = { layout::knobR, layout::modeR };
+    for (int i = 0; i < 2; ++i)
+    {
+        const int px = jmax (8, roundToInt (2.0f * knobLayerHalf (radii[i]) * pxPerUnit));
+        auto& kc = kCache[i];
+        kc.shadow = fitLayer (kShadow, px);
+        kc.highlight = fitLayer (kHighlight, px);
+        if (kCrownStrip.isValid())
+        {
+            const int fw = kCrownStrip.getWidth();
+            for (int f = 0; f < crownFrames; ++f)
+                kc.crown[f] = fitLayer (kCrownStrip.getClippedImage ({ 0, f * fw, fw, fw }).createCopy(), px);
+        }
+        Image stack (Image::ARGB, px, px, true);
+        {
+            Graphics g (stack);
+            for (auto* l : { &kCap, i == 0 ? &kMarker : &kMarkerNoDot })
+                if (l->isValid()) { g.setOpacity (1.0f); g.drawImageAt (fitLayer (*l, px), 0, 0); }
+        }
+        kc.stack = stack;
+    }
 }
 
 void PipelineAudioProcessorEditor::resized()
@@ -404,7 +451,7 @@ String PipelineAudioProcessorEditor::buildStatusLine() const
         case 2: return "MODE  " + PipelineAudioProcessor::modeNames()[jlimit (0, 7, roundToInt (v))];
         case 3: return v > 0.5f ? "TEMPO SYNC  ON" : "TEMPO SYNC  OFF";
         case 4: return v > 0.5f ? "EFFECT  ON" : "BYPASS";
-        default: return v > 0.5f ? "FLEXI-SWITCH  ON" : "FLEXI-SWITCH  OFF";
+        default: return v > 0.5f ? "HOLD = MOMENTARY  ON" : "HOLD = MOMENTARY  OFF";
     }
 }
 
@@ -464,9 +511,9 @@ void PipelineAudioProcessorEditor::timerCallback()
         if (std::abs (knobs[k]->getValue() - drawnKnob[k]) > 0.002f)
         {
             drawnKnob[k] = knobs[k]->getValue();
-            askRepaint (scaled (square (kc[k], layout::knobR + 2.0f)));
+            askRepaint (scaled (square (kc[k], knobLayerHalf (layout::knobR) + 2.0f)));
         }
-    if (modeKnob.tick()) askRepaint (scaled (square (layout::modePos, layout::modeR + 2.0f)));
+    if (modeKnob.tick()) askRepaint (scaled (square (layout::modePos, knobLayerHalf (layout::modeR) + 2.0f)));
     // etiquette du mode choisi : s'allume en bleu (fondu 0,35 a l'allumage, 0,22 a l'extinction, par image a 30 Hz)
     for (int i = 0; i < 8; ++i)
     {
@@ -516,6 +563,7 @@ void PipelineAudioProcessorEditor::timerCallback()
     const int mc = proc.midiCounter.load();
     if (mc != lastMidiCount) { lastMidiCount = mc; midiFlash = 8; }
     if (midiFlash > 0) --midiFlash;
+
 
     // ecart de hauteur crete (retombe en ~1 s) pour la ligne d'info
     const float c = std::abs (proc.shownCents.load());
@@ -688,37 +736,41 @@ void PipelineAudioProcessorEditor::drawModeLabels (Graphics& g)
         }
 }
 
-// potards moletes (photo du kit) : le corps, ses reflets et son ombre font partie du fond ;
-// seuls le repere blanc du chapeau et le point blanc du moletage sont dessines, a l'angle exact
+// potards en calques : ombre, couronne, chapeau et repere tournent ensemble, au meme angle (aucun flou de mouvement) ;
+// les reflets du chapeau restent fixes et l'ombre reste decalee a 45 deg vers le bas a droite (lumiere en haut a gauche)
 void PipelineAudioProcessorEditor::drawKnobs (Graphics& g)
 {
-    struct K { Point<float> c; float r, angle; bool dot; };
-    const K ks[3] = { { layout::ratePos,  layout::knobR, knobAngle (rateKnob.getValue()),  true },
-                      { layout::depthPos, layout::knobR, knobAngle (depthKnob.getValue()), true },
-                      { layout::modePos,  layout::modeR, modeKnob.getShownAngle(),         false } };
+    struct K { Point<float> c; float r, angle; int cache; };
+    const K ks[3] = { { layout::ratePos,  layout::knobR, knobAngle (rateKnob.getValue()),  0 },
+                      { layout::depthPos, layout::knobR, knobAngle (depthKnob.getValue()), 0 },
+                      { layout::modePos,  layout::modeR, modeKnob.getShownAngle(),         1 } };
+    Graphics::ScopedSaveState ss (g);
+    g.setImageResamplingQuality (Graphics::highResamplingQuality);
     for (const auto& k : ks)
     {
-        const float R = k.r;
-        const float ux = std::sin (k.angle), uy = -std::cos (k.angle);
-        Path line;
-        line.startNewSubPath (k.c.x + ux * R * layout::idxR0, k.c.y + uy * R * layout::idxR0);
-        line.lineTo          (k.c.x + ux * R * layout::idxR1, k.c.y + uy * R * layout::idxR1);
-        const PathStrokeType stroke (R * layout::idxHalfW * 2.0f, PathStrokeType::curved, PathStrokeType::butt);
-        g.setColour (Colours::black.withAlpha (0.40f));
-        g.strokePath (line, stroke, AffineTransform::translation (R * 0.010f, R * 0.015f));
-        g.setGradientFill (ColourGradient (Colour (0xfff6f6f8), k.c.x - R * 0.4f, k.c.y - R * 0.4f,
-                                           Colour (0xffcfcfd3), k.c.x + R * 0.4f, k.c.y + R * 0.4f, false));
-        g.strokePath (line, stroke);
-        if (k.dot)
+        const auto& kc = kCache[k.cache];
+        const float half = knobLayerHalf (k.r);
+        if (! kc.stack.isValid()) continue;          // caches construits par le timer (quelques ms apres l'ouverture)
+        auto place = [&] (const Image& img, Point<float> c, float a)
         {
-            const Point<float> d (k.c.x + ux * R * layout::dotR, k.c.y + uy * R * layout::dotR);
-            const float dr = R * layout::dotSize;
-            g.setColour (Colours::black.withAlpha (0.5f));
-            g.fillEllipse (d.x - dr + R * 0.01f, d.y - dr + R * 0.015f, dr * 2.0f, dr * 2.0f);
-            g.setGradientFill (ColourGradient (Colours::white, d.x - dr * 0.4f, d.y - dr * 0.5f,
-                                               Colour (0xffc2c2c6), d.x + dr, d.y + dr, true));
-            g.fillEllipse (d.x - dr, d.y - dr, dr * 2.0f, dr * 2.0f);
-        }
+            const float px = (float) img.getWidth();
+            return AffineTransform::translation (-px * 0.5f, -px * 0.5f).scaled (2.0f * half / px).rotated (a).translated (c.x, c.y);
+        };
+        const float off = 0.025f * 2.0f * half;                    // ombre : 45 deg vers le bas a droite
+        g.setOpacity (1.0f);
+        if (kc.shadow.isValid()) g.drawImageTransformed (kc.shadow, place (kc.shadow, k.c + Point<float> (off, off), k.angle), false);
+        // couronne : image de la periode du moletage qui correspond a l'angle (non tournee : la lumiere reste fixe)
+        const float period = MathConstants<float>::twoPi / (float) crownTeeth;
+        float ph = std::fmod (k.angle, period); if (ph < 0.0f) ph += period;
+        const int fi = roundToInt (ph / period * (float) crownFrames) % crownFrames;
+        const Rectangle<float> box (k.c.x - half, k.c.y - half, 2.0f * half, 2.0f * half);
+        g.setOpacity (1.0f);
+        if (kc.crown[fi].isValid()) g.drawImage (kc.crown[fi], box);
+        g.setOpacity (1.0f);
+        g.drawImageTransformed (kc.stack, place (kc.stack, k.c, k.angle), false);
+        g.setOpacity (1.0f);
+        const Image& hl = kc.highlight.isValid() ? kc.highlight : kHighlight;
+        if (hl.isValid()) g.drawImage (hl, box);
     }
 }
 
@@ -881,8 +933,12 @@ void PipelineAudioProcessorEditor::drawDisplay (Graphics& g)
     };
     const Font big (FontOptions (boldFace).withHeight (23.5f));
     drawScope (g, scopeRect);
-    if (a < 0.999f) glowText (lastInfo, big.withExtraKerningFactor (0.05f), 0.92f * (1.0f - a));
-    if (a > 0.0f)   glowText (lastLine1, big.withExtraKerningFactor (0.05f), a);
+    {
+        Graphics::ScopedSaveState ss (g);
+        if (a > 0.5f) glowText (lastLine1, big.withExtraKerningFactor (0.05f), 1.0f);
+        else          glowText (lastInfo,  big.withExtraKerningFactor (0.05f), 0.92f);
+    }
+    g.setOpacity (1.0f);
 
     // barre de presets (son cadre fait partie du fond) : fleches et nom
     const auto r = presetRect;
@@ -1056,6 +1112,8 @@ PopupMenu PipelineAudioProcessorEditor::buildContextMenu (int learnIdx)
     midi.addSeparator();
     midi.addItem (1200, "Cancel MIDI Learn", lt >= 0);
     midi.addItem (1201, "Clear All MIDI Assignments");
+    midi.addSeparator();
+    NineHandsWindow::addMidiFootswitchMode (midi, proc.raw ("midiFsMode") > 0.5f);
     menu.addSubMenu ("MIDI", midi);
     menu.addSeparator();
 

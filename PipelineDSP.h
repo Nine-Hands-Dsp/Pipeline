@@ -4,7 +4,7 @@
 //   Random : « disque voile » a faible Depth, glissandos aleatoires de plus en plus desordonnes en montant Depth,
 //   Env D  : LFO sinus a la vitesse Rate, l'attaque fixe l'intensite (Depth = sensibilite de l'enveloppe),
 //   Env R  : l'attaque fixe la vitesse du LFO sinus (Rate = sensibilite, Depth = intensite),
-//   Env P  : l'attaque fait plonger la hauteur comme un vibrato de guitare (Rate = sensibilite et amplitude,
+//   Env P  : l'attaque fait plonger la hauteur comme un levier de vibrato (Rate = sensibilite et amplitude,
 //            Depth = melange sec / traite, seul mode avec signal sec : midi = 50/50 avec un peu d'annulation de phase).
 // Tout le reste est 100 % traite (vrai vibrato). Aucune allocation dans process().
 #pragma once
@@ -180,7 +180,12 @@ namespace pipeline
             const float bypassStep = 1.0f / (0.012f * fs);           // fondu de « relais » 12 ms
             const float dMin = minDelaySamples();
             const float maxDelay = (float) mask - 4.0f;
-            float sumCents = 0.0f, envShow = 0.0f, lfoShow = 0.0f;
+            float sumD = 0.0f, envShow = 0.0f, lfoShow = 0.0f;
+            // constantes du bloc (Env P) : calculees une fois par bloc au lieu de chaque echantillon
+            const float rBlock = rateSm < 0.0f ? p.rate : rateSm;
+            const float envPAtt = std::exp (-1.0f / ((0.030f + 0.030f * rBlock) * fs));
+            const float envPRel = std::exp (-1.0f / ((0.35f + 0.45f * rBlock) * fs));
+            const float eAtt = envSmAtt(), eRel = envSmRel();
 
             for (int i = 0; i < n; ++i)
             {
@@ -241,7 +246,7 @@ namespace pipeline
                     {
                         // Depth = sensibilite : plus on attaque, plus le vibrato est profond
                         const float e = envAmount (depthSm);
-                        envSm = e > envSm ? e + envSmAtt() * (envSm - e) : e + envSmRel() * (envSm - e);
+                        envSm = e > envSm ? e + eAtt * (envSm - e) : e + eRel * (envSm - e);
                         const auto& t = tab.t[Sine];
                         const float aMax = amplitudeSamples (0.78f, hz, t.maxSlope);
                         lfoVal = t.at (phase);
@@ -255,8 +260,8 @@ namespace pipeline
                     {
                         // Rate = sensibilite : l'attaque accelere le LFO (0,35 Hz au repos -> 13 Hz a fond)
                         const float e = envAmount (rateSm);
-                        envSm = e > envSm ? e + envSmAtt() * (envSm - e) : e + envSmRel() * (envSm - e);
-                        hz = 0.35f * std::pow (13.0f / 0.35f, envSm);
+                        envSm = e > envSm ? e + eAtt * (envSm - e) : e + eRel * (envSm - e);
+                        hz = 0.35f * std::exp (3.6109179f * envSm);          // 0,35 Hz -> 13 Hz (ln (13 / 0,35))
                         const auto& t = tab.t[Sine];
                         // au-dela de 3 Hz l'amplitude du retard diminue : le vibrato accelere sans devenir plus profond
                         const float a = amplitudeSamples (depthSm, hz, t.maxSlope) * std::min (1.0f, std::sqrt (3.0f / hz));
@@ -268,15 +273,13 @@ namespace pipeline
                     }
                     case EnvP:
                     {
-                        // « My Bloody Valentine » : l'attaque allonge le retard en ~40 ms (la note plonge, comme un vibrato
-                        // de guitare relache), puis le retard revient lentement (la note remonte a peine au-dessus).
+                        // l'attaque allonge le retard en ~40 ms (la note plonge, comme un levier de vibrato relache),
+                        // puis le retard revient lentement (la note remonte a peine au-dessus).
                         // Rate = sensibilite et amplitude du bend.
                         const float e = envAmount (0.35f + 0.65f * rateSm);
                         const float range = (0.8f + 15.0f * rateSm * rateSm) * 0.001f * fs;   // jusqu'a ~16 ms
                         const float want = range * e;
-                        const float att = std::exp (-1.0f / ((0.030f + 0.030f * rateSm) * fs));
-                        const float rel = std::exp (-1.0f / ((0.35f + 0.45f * rateSm) * fs));
-                        bendDelay = want > bendDelay ? want + att * (bendDelay - want) : want + rel * (bendDelay - want);
+                        bendDelay = want > bendDelay ? want + envPAtt * (bendDelay - want) : want + envPRel * (bendDelay - want);
                         target = dMin + bendDelay;
                         centreSm = dMin;
                         lfoVal = range > 0.0f ? bendDelay / range : 0.0f;
@@ -300,7 +303,7 @@ namespace pipeline
                 const float maxUp = 0.50f, maxDown = 0.33f;   // marge au-dessus du plafond 0,28 des formes d'onde
                 const float d = std::clamp (target - curDelay, -maxDown, maxUp);
                 curDelay = std::clamp (curDelay + d, 1.0f, maxDelay);
-                sumCents += 1200.0f * std::log2 (std::max (0.05f, 1.0f - d));
+                sumD += d;
                 lfoShow += lfoVal;
                 const float xf = xfade;                        // part de l'ancienne tete de lecture
                 if (xfade > 0.0f) xfade = std::max (0.0f, xfade - xfadeStep);
@@ -338,7 +341,7 @@ namespace pipeline
                 w = (w + 1) & mask;
             }
 
-            shownCents.store (sumCents / (float) std::max (1, n), std::memory_order_relaxed);
+            shownCents.store (1200.0f * std::log2 (std::max (0.05f, 1.0f - sumD / (float) std::max (1, n))), std::memory_order_relaxed);
             shownEnv.store (envShow / (float) std::max (1, n), std::memory_order_relaxed);
             shownLfo.store (lfoShow / (float) std::max (1, n), std::memory_order_relaxed);
         }
@@ -386,7 +389,7 @@ namespace pipeline
         float envAmount (float sens) const
         {
             const float gainDb = -6.0f + 48.0f * std::clamp (sens, 0.0f, 1.0f);
-            const float x = env * std::pow (10.0f, gainDb / 20.0f);
+            const float x = env * std::exp (gainDb * 0.11512925f);     // 10^(dB/20)
             return 1.0f - std::exp (-1.6f * x);
         }
         float envSmAtt() const { return std::exp (-1.0f / (0.012f * fs)); }
@@ -426,8 +429,9 @@ namespace pipeline
 
         static float softSat (float x)
         {
-            // saturation tres douce (au-dela de -6 dBFS seulement), transparente au niveau guitare normal
-            const float t = 0.5f;
+            // limiteur doux de securite : transparent jusqu'a -1 dBFS (aucune couleur ajoutee au jeu normal,
+            // meme avec un signal d'entree chaud), arrondit seulement les cretes qui depasseraient 0 dBFS
+            const float t = 0.89f;
             const float ax = std::abs (x);
             if (ax <= t) return x;
             const float y = t + (1.0f - t) * std::tanh ((ax - t) / (1.0f - t));

@@ -1,15 +1,17 @@
 # Outil hors plugin : compile le processeur + la fenetre de Pipeline sous Linux et exporte des captures PNG (apercu, notice)
 cmake_minimum_required(VERSION 3.22)
-project(PipelineRender VERSION 1.6.1)
+project(PipelineRender VERSION 1.9.0)
 set(CMAKE_CXX_STANDARD 17)
 add_subdirectory(${JUCE_DIR} JUCE)
 set(W ${CMAKE_CURRENT_SOURCE_DIR}/../..)
 juce_add_binary_data(PipelineAssets SOURCES
   ${W}/background.png ${W}/controls.png ${W}/glow_led.png ${W}/led_on.png ${W}/NineHandsLogo.svg ${W}/PipelineWaves.svg
+  ${W}/assets/knob/knob_shadow.png ${W}/assets/knob/knob_crown_strip.png ${W}/assets/knob/knob_cap.png ${W}/assets/knob/knob_marker.png
+  ${W}/assets/knob/knob_marker_nodot.png ${W}/assets/knob/knob_highlight.png
   ${W}/assets/fonts/Poppins-Medium.ttf ${W}/assets/fonts/Poppins-Bold.ttf ${W}/assets/fonts/Poppins-Light.ttf
   ${W}/assets/fonts/BarlowCondensed-SemiBold.ttf ${W}/assets/fonts/BarlowCondensed-Bold.ttf)
 juce_add_console_app(PipelineRender PRODUCT_NAME "PipelineRender")
-target_sources(PipelineRender PRIVATE main.cpp ${W}/PluginProcessor.cpp ${W}/PluginEditor.cpp)
+target_sources(PipelineRender PRIVATE main.cpp ${W}/PluginProcessor.cpp ${W}/PluginEditor.cpp ${W}/WindowMinSize.cpp)
 target_include_directories(PipelineRender PRIVATE ${W})
 target_compile_definitions(PipelineRender PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_ALSA=0 JUCE_JACK=0
   JUCE_USE_XRANDR=0 JUCE_USE_XINERAMA=0 JUCE_USE_XCURSOR=0 JucePlugin_Name="Pipeline" JucePlugin_Build_VST3=0

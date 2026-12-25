@@ -1,5 +1,15 @@
 # Changelog Pipeline
 
+## 1.10.0 (25 déc. 2026)
+- Nouveaux potards RATE, DEPTH et MODE : chapeau, moletage, repère et ombre tournent ensemble, nets à toutes les tailles.
+- Éclairage réaliste du moletage : ses reflets restent du côté de la lumière (en haut à gauche) pendant que le potard tourne.
+- Son plus propre avec un signal d'entrée chaud : le traité ne se colore plus au-dessus de -6 dBFS, seules les crêtes qui dépasseraient 0 dBFS sont arrondies.
+- Moins de charge processeur, surtout en modes Env D, Env R et Env P.
+- Footswitch MIDI : bascule marche / arrêt à chaque appui par défaut ; le mode à accrochage (127 = marche / 0 = arrêt) se choisit par clic droit > MIDI.
+- Noms des réglages avec une majuscule à chaque mot (Footswitch Hold = Momentary, Toggle Each Press…).
+- Presets d'usine renommés : Smooth Sine, Haunting Ramp, Shoegaze Dive.
+- Compilation locale plus fiable : JUCE téléchargé en archive, scripts build_windows.bat et build_macos.sh fournis.
+
 ## 1.9.0 (25 déc. 2026)
 - Presets dans un dossier : Load User Preset, Save User Preset et Preset Folder (clic sur la barre de presets ou clic droit) enregistrent et chargent autant de presets que voulu dans le dossier choisi, sous-dossiers compris. Un dossier par pédale, ou un seul pour toutes les pédales.
 - Les anciens presets User 1 à 9 sont repris automatiquement dans ce dossier.

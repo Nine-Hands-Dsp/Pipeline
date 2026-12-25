@@ -4,14 +4,13 @@
 using namespace juce;
 
 //==============================================================================
-// Presets d'usine - potards notes comme sur la pedale (0 a 10, 5 = 12 h)
-// Les deux premiers reprennent les « Suggested Settings » du manuel d'origine.
+// Presets d'usine - potards notes de 0 a 10 (5 = 12 h)
 //==============================================================================
 static const PipelinePreset factoryPresets[] =
 {
     //  nom                          rate  depth mode
-    { "Smooth Sine Wave",            4.0f, 4.0f, 0 },   // manuel : « Smooth Sine Wave Modulation »
-    { "Haunting Ramp (High Rate)",   7.5f, 5.0f, 2 },   // manuel : « Haunting Ramp at a High Rate »
+    { "Smooth Sine",                 4.0f, 4.0f, 0 },
+    { "Haunting Ramp",               7.5f, 5.0f, 2 },
     { "Chooglin' Amp Vibrato",       6.5f, 3.0f, 0 },   // vibrato d'ampli classique
     { "Seasick Sine",                2.5f, 7.5f, 0 },
     { "Triangle Wobble",             5.0f, 5.0f, 1 },
@@ -22,7 +21,7 @@ static const PipelinePreset factoryPresets[] =
     { "Drunken Master",              5.0f, 8.5f, 4 },
     { "Motorik Dig-In",              6.0f, 6.0f, 5 },   // Env D : l'attaque fixe l'intensite
     { "Touch Rate Ripple",           5.5f, 4.5f, 6 },   // Env R : l'attaque fixe la vitesse
-    { "My Bloody Valentine",         6.0f, 10.0f, 7 },  // Env P tout traite : le « vibrato de guitare »
+    { "Shoegaze Dive",               6.0f, 10.0f, 7 },  // Env P tout traite : plongees de hauteur a l'attaque
     { "Touch Chorus",                3.0f, 5.0f, 7 },   // Env P a midi : 50/50
     { "Pseudo Flange",               1.5f, 5.0f, 7 },
 };
@@ -96,9 +95,9 @@ AudioProcessorValueTreeState::ParameterLayout PipelineAudioProcessor::createLayo
                                                          StringArray { "Sine", "Triangle", "Ramp", "Square", "Random", "Env D", "Env R", "Env P" }, d.mode));
     p.push_back (std::make_unique<AudioParameterBool>   (ParameterID { "sync", 1 }, "Tempo Sync", false));
     p.push_back (std::make_unique<AudioParameterBool>   (ParameterID { "active", 1 }, "Footswitch", true));
-    p.push_back (std::make_unique<AudioParameterBool>   (ParameterID { "flexi", 1 }, "Flexi-Switch (hold = momentary)", true));
+    p.push_back (std::make_unique<AudioParameterBool>   (ParameterID { "flexi", 1 }, "Footswitch Hold = Momentary", true));
     p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { "midiFsMode", 1 }, "MIDI Footswitch Mode",
-                                                         StringArray { "Toggle each press", "Latching (127 / 0)" }, 0));   // defaut : un appui = marche / arret
+                                                         StringArray { "Toggle Each Press", "Latching (127 / 0)" }, 0));   // defaut : un appui = marche / arret
     return { p.begin(), p.end() };
 }
 
@@ -165,7 +164,7 @@ float PipelineAudioProcessor::mapCC (int k, float raw01)
 
 void PipelineAudioProcessor::handleMidi (MidiBuffer& midi)
 {
-    const bool latching = true;                     // footswitchs MIDI : 127 = on / 0 = off (menu final)    // par defaut (0) : chaque appui bascule marche / arret
+    const bool latching = rawAt (rMidiFs) > 0.5f;   // 0 (defaut) : chaque appui bascule marche / arret ; 1 : 127 = on / 0 = off
     for (const auto meta : midi)
     {
         const auto m = meta.getMessage();

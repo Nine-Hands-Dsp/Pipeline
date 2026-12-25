@@ -6,7 +6,7 @@ if(APPLE)
   set(CMAKE_OSX_DEPLOYMENT_TARGET "10.13" CACHE STRING "" FORCE)
 endif()
 
-project(Pipeline VERSION 1.9.0)
+project(Pipeline VERSION 1.10.0)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -17,18 +17,22 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 set(JUCE_DIR "" CACHE PATH "Copie locale de JUCE (optionnel)")
 if(JUCE_DIR AND EXISTS "${JUCE_DIR}/CMakeLists.txt")
   add_subdirectory(${JUCE_DIR} JUCE)
+elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/JUCE/CMakeLists.txt")
+  add_subdirectory(JUCE)                 # dossier JUCE/ a cote de CMakeLists.txt
 else()
   include(FetchContent)
+  # archive zip (sans git : le clonage par FetchContent echoue sur certains PC)
   FetchContent_Declare(JUCE
-    GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
-    GIT_TAG 8.0.15
-    GIT_SHALLOW ON)
+    URL https://github.com/juce-framework/JUCE/archive/refs/tags/8.0.15.zip
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
   FetchContent_MakeAvailable(JUCE)
 endif()
 
 # visuel integre au plugin (aucun fichier externe a l'execution)
 juce_add_binary_data(PipelineAssets SOURCES
   background.png controls.png glow_led.png led_on.png NineHandsLogo.svg PipelineWaves.svg
+  assets/knob/knob_shadow.png assets/knob/knob_crown_strip.png assets/knob/knob_cap.png assets/knob/knob_marker.png
+  assets/knob/knob_marker_nodot.png assets/knob/knob_highlight.png
   assets/fonts/Poppins-Medium.ttf assets/fonts/Poppins-Bold.ttf assets/fonts/Poppins-Light.ttf
   assets/fonts/BarlowCondensed-SemiBold.ttf assets/fonts/BarlowCondensed-Bold.ttf)
 set_target_properties(PipelineAssets PROPERTIES POSITION_INDEPENDENT_CODE TRUE)

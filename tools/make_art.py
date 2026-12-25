@@ -205,11 +205,9 @@ _fa[_y0:_y0 + _n, _x0:_x0 + _n] = np.clip((FSPR[..., 3] / 255.0 - 0.86) / 0.14, 
 _m = np.maximum(_m, _fa); del _fa
 occlusion(_m); del _m
 
+# potards : dessines par l'editeur (calques assets/knob/*.png qui tournent ensemble) ; seule l'occlusion reste dans le fond
 KN, KS = PC.knurl_sprite(KNOB_R, AS)
-for (x, y, _) in KNOBS:
-    ctl_over(KN, (x - KS / 2) * AS, (y - KS / 2) * AS)
 KM, KMS = PC.knurl_sprite(MODE_R, AS)
-ctl_over(KM, (MODE[0] - KMS / 2) * AS, (MODE[1] - KMS / 2) * AS)
 
 LD, LDON, LS = PC.led_hex_sprites(LED_LENS, AS)
 ctl_over(LD, (LED[0] - LS / 2) * AS, (LED[1] - LS / 2) * AS)

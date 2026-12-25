@@ -67,6 +67,21 @@ int main (int argc, char** argv)
         save (name);
     };
     shot ("pipeline_default", 0, true,  0.0f,   0.0f, PipelineAudioProcessorEditor::defaultH);
+    // animation des potards (GIF de controle) : RATE et DEPTH de 0 a 10 et retour, MODE sur ses 8 crans
+    if (std::getenv ("PIPELINE_GIF") != nullptr)
+    {
+        ped->setScaledHeight (PipelineAudioProcessorEditor::defaultH);
+        pump (10);
+        for (int f = 0; f < 60; ++f)
+        {
+            const float t = f < 30 ? f / 29.0f : (59 - f) / 29.0f;
+            proc.setParamValue ("rate", 10.0f * t);
+            proc.setParamValue ("depth", 10.0f * (1.0f - t));
+            proc.setParamValue ("mode", (float) ((f / 4) % 8));
+            pump (3);
+            save ("gif_" + String (f).paddedLeft ('0', 3));
+        }
+    }
     shot ("pipeline_longname", 1, true, 0.0f,   0.0f, PipelineAudioProcessorEditor::refH);
     shot ("pipeline_longname60", 1, true, 0.0f, 0.0f, PipelineAudioProcessorEditor::defaultH);
     shot ("pipeline_full",    0, true,  196.0f, 1.2f, PipelineAudioProcessorEditor::refH);
@@ -78,7 +93,7 @@ int main (int argc, char** argv)
     shot ("pipeline_sync",    2, true,  0.0f,   0.0f, PipelineAudioProcessorEditor::refH, "rate", 6.6f);
     proc.setParamValue ("sync", 0.0f);
 
-    // footswitch : Flexi-Switch (appui maintenu > 0,45 s alors que l'effet etait coupe = momentane)
+    // footswitch : bascule des l'appui, l'etat reste au relachement
     {
         proc.applyFactoryPreset (0);
         proc.setParamValue ("active", 0.0f);
@@ -95,10 +110,10 @@ int main (int argc, char** argv)
         const bool onWhileHeld = proc.raw ("active") > 0.5f;
         fsComp->mouseUp (ev.withNewPosition (pt));
         pump (3);
-        std::printf ("Flexi-Switch : maintenu -> %s, relache -> %s\n", onWhileHeld ? "ON" : "OFF", proc.raw ("active") > 0.5f ? "ON (ERREUR)" : "OFF");
+        std::printf ("Footswitch : appui -> %s, relache -> %s (attendu ON / ON)\n", onWhileHeld ? "ON" : "OFF", proc.raw ("active") > 0.5f ? "ON" : "OFF");
         // appui bref : bascule (reste allume)
         fsComp->mouseDown (ev); fsComp->mouseUp (ev.withNewPosition (pt)); pump (3);
-        std::printf ("Flexi-Switch : appui bref -> %s\n", proc.raw ("active") > 0.5f ? "ON" : "OFF (ERREUR)");
+        std::printf ("Footswitch : 2e appui -> %s (attendu OFF)\n", proc.raw ("active") > 0.5f ? "ON" : "OFF");
     }
 
     // MIDI Learn puis pedale d'expression : course 2..116 sur CC 20 (rate)
@@ -147,8 +162,8 @@ int main (int argc, char** argv)
     // apercu du menu clic droit (design d'Octopus, NineHandsMenu.h) : principal + sous-menu Plugin size
     {
         NineHandsMenu::MenuLnf ml;
-        ml.med = ml.reg = Typeface::createSystemTypefaceFor (BinaryData::PoppinsMedium_ttf, BinaryData::PoppinsMedium_ttfSize);
-        ml.bold = Typeface::createSystemTypefaceFor (BinaryData::PoppinsBold_ttf, BinaryData::PoppinsBold_ttfSize);
+        ml.f.med = ml.f.reg = Typeface::createSystemTypefaceFor (BinaryData::PoppinsMedium_ttf, BinaryData::PoppinsMedium_ttfSize);
+        ml.f.bold = Typeface::createSystemTypefaceFor (BinaryData::PoppinsBold_ttf, BinaryData::PoppinsBold_ttfSize);
         struct It { const char* t; bool sep, sub, tick, active; };
         auto draw = [&] (std::vector<It> items, int w) {
             int h = 14; for (auto& i : items) h += i.sep ? 11 : 32;

@@ -62,7 +62,7 @@ private:
 
 //==============================================================================
 // Footswitch (reference Echoflex) : bascule des l'appui, bouton assombri tant qu'on appuie.
-// Flexi-Switch : appui maintenu (> 0,45 s) quand l'effet etait coupe = momentane.
+// Appui maintenu (> 0,45 s) quand l'effet etait coupe = momentane.
 //==============================================================================
 class FootSwitchArea : public juce::Component
 {
@@ -152,6 +152,15 @@ private:
     int modeLabelAt (juce::Point<float> unitPos) const;
     void drawLed (juce::Graphics&);
     void drawKnobs (juce::Graphics&);
+    // potards en calques (ombre, couronne, chapeau, repere : tournent ensemble ; reflets : fixes), lumiere en haut a gauche a 45 deg
+    // caches a la taille physique (reconstruits par le timer) : [0] RATE / DEPTH, [1] MODE (sans point)
+    // couronne moletee : 16 images sur une periode du moletage (4 deg), eclairees chacune avec la lumiere fixe -> le moletage
+    // tourne mais ses reflets restent du cote de la lumiere ; l'image est choisie selon l'angle, jamais tournee
+    static constexpr int crownFrames = 16, crownTeeth = 90;
+    juce::Image kShadow, kCrownStrip, kCap, kMarker, kMarkerNoDot, kHighlight;
+    struct KnobCache { juce::Image stack, shadow, highlight; juce::Image crown[crownFrames]; };
+    KnobCache kCache[2];
+    void buildKnobCaches (float pxPerUnit);
     void drawFootswitch (juce::Graphics&);
     void drawDisplay (juce::Graphics&);
     juce::Font presetFont (float availW);
